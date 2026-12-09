@@ -378,7 +378,7 @@ export async function upsertMethod(patch: Record<string, unknown>): Promise<Resu
       'code', 'name', 'currency', 'reversibility', 'settlement', 'enabled',
       'min_amount', 'max_amount', 'amount_step', 'club_handle', 'hold_seconds',
       'processor_fee_bps', 'processor_fee_flat', 'handle_hint', 'handle_pattern', 'sort_order',
-      'withdraw_payout_mode', 'split_eligible', 'allow_skip_payee',
+      'withdraw_payout_mode', 'split_eligible', 'allow_skip_payee', 'club_handle_daily_max',
     ]);
     const clean: Record<string, unknown> = {};
     for (const [k, v] of Object.entries(patch)) if (allowed.has(k)) clean[k] = v;
@@ -407,12 +407,15 @@ export async function upsertMethod(patch: Record<string, unknown>): Promise<Resu
         .map((t) => {
           const handle = String((t as any).handle).trim();
           const backup = String((t as any).backup ?? '').trim();
+          const dailyMax = Math.floor(Number((t as any).daily_max));
           return {
             up_to: (t as any).up_to === '' || (t as any).up_to == null ? null : Number((t as any).up_to),
             handle,
             // PeerPay tiers (handle 'PEERPAY') carry a direct backup tag for when a
             // rail is unavailable inside PeerPay; ignored for plain handle tiers.
             ...(handle === 'PEERPAY' && backup ? { backup } : {}),
+            // A plain tag's daily cap (0130) — full → players get Staff Provide.
+            ...(dailyMax > 0 && !['PEERPAY', 'STRIPE', 'STAFF'].includes(handle) ? { daily_max: dailyMax } : {}),
           };
         });
       await sql`update payment_methods set handle_tiers = ${tiers.length ? sql.json(tiers) : null} where id = ${methodId}`;

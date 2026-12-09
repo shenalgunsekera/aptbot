@@ -49,6 +49,11 @@ export function MethodsEditor({ methods }: { methods: any[] }) {
                   </td>
                   <td className="mono" style={{ fontSize: 11 }}>
                     {m.club_handle ?? <span className="badge muted">not set</span>}
+                    {m.club_handle && m.club_handle_daily_max && (
+                      <div style={{ color: usesOf(m, m.club_handle) >= m.club_handle_daily_max ? 'var(--red, #c0392b)' : 'var(--text-faint)' }}>
+                        {usesOf(m, m.club_handle)}/{m.club_handle_daily_max} today
+                      </div>
+                    )}
                   </td>
                   <td>
                     <span className={`badge ${m.enabled ? 'ok' : 'muted'}`}>{m.enabled ? 'on' : 'off'}</span>
@@ -222,6 +227,18 @@ function MethodForm({ method, onDone }: { method: any | null; onDone?: () => voi
       </div>
 
       <div className="field">
+        <label htmlFor="club_handle_daily_max">Club account — max deposits per day</label>
+        <input id="club_handle_daily_max" name="club_handle_daily_max" type="number" min="1" step="1"
+               defaultValue={method?.club_handle_daily_max ?? ''} placeholder="no limit" style={{ width: 120 }} />
+        <div className="field-hint">
+          Stops a personal account getting flagged for too many payments. Once it has taken this many in
+          the last 24 hours, players get <strong>Staff Provide</strong> instead (staff send them a tag) until the
+          oldest one ages out.
+          {method?.club_handle && <> Last 24h: <strong>{usesOf(method, method.club_handle)}</strong>.</>}
+        </div>
+      </div>
+
+      <div className="field">
         <label htmlFor="withdraw_payout_mode">Withdrawal payout (company-settled)</label>
         <select id="withdraw_payout_mode" name="withdraw_payout_mode"
                 defaultValue={method?.withdraw_payout_mode ?? 'admin_paid'}>
@@ -235,7 +252,7 @@ function MethodForm({ method, onDone }: { method: any | null; onDone?: () => voi
         </div>
       </div>
 
-      <TiersEditor initial={method?.handle_tiers ?? null} />
+      <TiersEditor initial={method?.handle_tiers ?? null} uses={method?.uses_24h ?? {}} />
 
       <div className="field-row">
         <div className="field">
@@ -298,9 +315,14 @@ function MethodForm({ method, onDone }: { method: any | null; onDone?: () => voi
  *  first row whose ceiling is >= the amount; blank ceiling = "everything above".
  *  Serializes to a hidden input (cents) that the form submits as handle_tiers. */
 type TierTarget = 'handle' | 'peerpay' | 'stripe' | 'staff';
-type TierRow = { up_to: string; target: TierTarget; handle: string; backupKind: 'handle' | 'staff'; backup: string };
+type TierRow = { up_to: string; target: TierTarget; handle: string; backupKind: 'handle' | 'staff'; backup: string; daily_max: string };
 
-function tierFromInitial(t: { up_to: number | null; handle: string; backup?: string }): TierRow {
+/** Deposits a tag was handed in the last 24h (config page's uses_24h). */
+function usesOf(method: any, handle: string): number {
+  return Number(method?.uses_24h?.[handle.trim().toLowerCase()] ?? 0);
+}
+
+function tierFromInitial(t: { up_to: number | null; handle: string; backup?: string; daily_max?: number }): TierRow {
   const target: TierTarget =
     t.handle === 'PEERPAY' ? 'peerpay' : t.handle === 'STRIPE' ? 'stripe' : t.handle === 'STAFF' ? 'staff' : 'handle';
   return {
@@ -309,10 +331,11 @@ function tierFromInitial(t: { up_to: number | null; handle: string; backup?: str
     handle: target === 'handle' ? (t.handle ?? '') : '',
     backupKind: t.backup === 'STAFF' ? 'staff' : 'handle',
     backup: t.backup && t.backup !== 'STAFF' ? t.backup : '',
+    daily_max: t.daily_max ? String(t.daily_max) : '',
   };
 }
 
-function TiersEditor({ initial }: { initial: Array<{ up_to: number | null; handle: string; backup?: string }> | null }) {
+function TiersEditor({ initial, uses }: { initial: Array<{ up_to: number | null; handle: string; backup?: string; daily_max?: number }> | null; uses: Record<string, number> }) {
   const [tiers, setTiers] = useState<TierRow[]>((initial ?? []).map(tierFromInitial));
 
   const set = (i: number, patch: Partial<TierRow>) =>
@@ -329,7 +352,8 @@ function TiersEditor({ initial }: { initial: Array<{ up_to: number | null; handl
         }
         if (t.target === 'stripe') return { up_to, handle: 'STRIPE' };
         if (t.target === 'staff') return { up_to, handle: 'STAFF' };
-        return { up_to, handle: t.handle.trim() };
+        const daily_max = parseInt(t.daily_max, 10);
+        return { up_to, handle: t.handle.trim(), ...(daily_max > 0 ? { daily_max } : {}) };
       }),
   );
 
@@ -355,7 +379,17 @@ function TiersEditor({ initial }: { initial: Array<{ up_to: number | null; handl
             <option value="staff">Staff Provide</option>
           </select>
           {t.target === 'handle' && (
-            <input value={t.handle} onChange={(e) => set(i, { handle: e.target.value })} placeholder="@handle / address" style={{ flex: 1, minWidth: 150 }} />
+            <>
+              <input value={t.handle} onChange={(e) => set(i, { handle: e.target.value })} placeholder="@handle / address" style={{ flex: 1, minWidth: 150 }} />
+              <span style={{ fontSize: 12, color: 'var(--text-faint)' }}>max/day</span>
+              <input value={t.daily_max} onChange={(e) => set(i, { daily_max: e.target.value.replace(/\D/g, '') })} placeholder="∞" style={{ width: 52 }}
+                     title="Once this tag has taken this many deposits in 24h, players get Staff Provide instead" />
+              {t.handle.trim() && (
+                <span style={{ fontSize: 11, color: 'var(--text-faint)' }}>
+                  {uses[t.handle.trim().toLowerCase()] ?? 0} today
+                </span>
+              )}
+            </>
           )}
           {t.target === 'peerpay' && (
             <>
@@ -373,7 +407,7 @@ function TiersEditor({ initial }: { initial: Array<{ up_to: number | null; handl
         </div>
       ))}
       <button type="button" className="sm" style={{ marginTop: 6 }}
-              onClick={() => setTiers((ts) => [...ts, { up_to: '', target: 'handle', handle: '', backupKind: 'handle', backup: '' }])}>
+              onClick={() => setTiers((ts) => [...ts, { up_to: '', target: 'handle', handle: '', backupKind: 'handle', backup: '', daily_max: '' }])}>
         + Add tier
       </button>
       <input type="hidden" name="handle_tiers" value={serialized} />
@@ -381,7 +415,7 @@ function TiersEditor({ initial }: { initial: Array<{ up_to: number | null; handl
   );
 }
 
-const NUM = new Set(['min_amount', 'max_amount', 'amount_step', 'hold_seconds', 'processor_fee_bps', 'processor_fee_flat', 'sort_order']);
+const NUM = new Set(['min_amount', 'max_amount', 'amount_step', 'hold_seconds', 'processor_fee_bps', 'processor_fee_flat', 'sort_order', 'club_handle_daily_max']);
 
 /** A money field shown in DOLLARS but submitted (via a hidden input) in cents,
  *  so nothing downstream changes — the name stays in NUM and reads the cents. */

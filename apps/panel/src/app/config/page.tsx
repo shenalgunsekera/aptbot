@@ -25,7 +25,16 @@ export default async function ConfigPage() {
 
   const sql = db();
   const [cfg] = await sql<any[]>`select * from config where id`;
-  const methods = await sql<any[]>`select * from payment_methods order by sort_order, name`;
+  // uses_24h: deposits each club tag was handed in the last 24h (by lower-cased tag),
+  // shown against its daily cap (0130).
+  const methods = await sql<any[]>`
+    select m.*, coalesce((
+      select jsonb_object_agg(h, n) from (
+        select lower(btrim(f.payout_handle)) h, count(*)::int n from fills f
+         where f.method_id = m.id and f.withdraw_id is null and f.deposit_id is not null
+           and f.created_at > now() - interval '24 hours' and f.status not in ('cancelled', 'expired')
+         group by 1) x), '{}'::jsonb) as uses_24h
+      from payment_methods m order by m.sort_order, m.name`;
   const platforms = await sql<any[]>`select * from platforms order by sort_order, name`;
   const clubs = await sql<any[]>`select id, platform_id, name, platform_club_id, enabled from clubs order by name`;
   const admins = await sql<any[]>`
