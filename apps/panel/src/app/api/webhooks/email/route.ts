@@ -65,7 +65,10 @@ export async function POST(req: Request): Promise<Response> {
 
   await recordDetection({
     source: rail,
-    externalId: messageId,
+    // Two inboxes run the forwarding script, and one payment email can land in both
+    // (or be forwarded from one to the other) — each copy with its own Gmail id. Key
+    // on the provider's transaction id when the email carries one, so it counts once.
+    externalId: providerTxId(subject, text, rail) ?? messageId,
     methodCode: rail,
     amount: parsed.amount,
     currency: parsed.currency,
@@ -74,4 +77,14 @@ export async function POST(req: Request): Promise<Response> {
   });
 
   return Response.json({ ok: true, detected: true, rail, kind: parsed.kind, amount: parsed.amount, name: parsed.name });
+}
+
+/** The provider's own id for the payment — PayPal/Venmo "Transaction ID", Cash App
+ *  "Identifier #…", a bank's Zelle "Confirmation number" — or null. Must contain a
+ *  digit so a stray word after "Confirmation" is never taken for an id. */
+function providerTxId(subject: string, text: string, rail: string): string | null {
+  const m = `${subject}\n${text}`.match(
+    /(?:transaction\s*(?:id|number|#)|confirmation\s*(?:number|code|#|id)?|identifier|reference\s*(?:number|#|id))\s*[:#]?\s*#?\s*([A-Z0-9-]*\d[A-Z0-9-]*)/i);
+  const id = m?.[1]?.replace(/-/g, '');
+  return id && id.length >= 6 ? `${rail}:tx:${id.toUpperCase()}` : null;
 }
