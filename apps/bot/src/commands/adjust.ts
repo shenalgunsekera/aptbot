@@ -22,7 +22,7 @@ import { storeTelegramReceipt } from '../media.js';
  * chat / per-member group, we resolve by that chat (players.chat_id). Every
  * change runs the same audited DB function the panel uses.
  */
-async function adminFor(ctx: Ctx): Promise<{ id: string } | null> {
+export async function adminFor(ctx: Ctx): Promise<{ id: string } | null> {
   const tg = ctx.from?.id;
   if (!tg) return null;
   const [a] = await db()<{ id: string }[]>`
@@ -40,7 +40,7 @@ type Target = { player: { id: string; name: string }; withdrawId: string };
  * So an admin can reply to the person's own message OR their card. Returns null when
  * there's no reply, or the reply can't be tied to a player.
  */
-async function playerFromReply(ctx: Ctx): Promise<{ id: string; display_name: string | null } | null> {
+export async function playerFromReply(ctx: Ctx): Promise<{ id: string; display_name: string | null } | null> {
   const reply = ctx.message?.reply_to_message;
   if (!reply) return null;
   const mid = reply.message_id;

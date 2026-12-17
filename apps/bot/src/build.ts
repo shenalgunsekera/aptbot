@@ -19,6 +19,7 @@ import {
   addReceipt, addDone, stripeReceipt, cancelDeposit, peerpayBackup, depositSkip, handleStaffReply,
   staffProvided, staffWaitReceipt,
 } from './commands/add.js';
+import { earlyCommand } from './commands/early.js';
 import { pauseWithdraw, resumeWithdraw, adjustCommand, adjustPayReply, reversePayment, reversePaymentPick } from './commands/adjust.js';
 import {
   cashoutStart, cashoutPickPlatform, cashoutPickClub, cashoutAmount, cashoutPickMethod,
@@ -72,6 +73,16 @@ export const GROUP_COMMANDS = [
   { command: 'resumewithdraw', description: 'Resume this player\'s cash-out (admins)' },
   { command: 'adjust', description: '+amount grows a cash-out; -amount records a payment (admins)' },
   { command: 'reversepayment', description: 'Undo a sent payment that turned out fake (admins)' },
+  { command: 'earlyrb', description: 'Show early rakeback, or add an amount (admins)' },
+  { command: 'addearlyrb', description: 'Add to early rakeback — poker (admins)' },
+  { command: 'subtractearlyrb', description: 'Subtract from early rakeback (admins)' },
+  { command: 'setearlyrb', description: 'Set early rakeback to an amount (admins)' },
+  { command: 'resetearlyrb', description: 'Reset early rakeback to 0 (admins)' },
+  { command: 'earlylb', description: 'Show early lossback, or add an amount (admins)' },
+  { command: 'addearlylb', description: 'Add to early lossback — sports (admins)' },
+  { command: 'subtractearlylb', description: 'Subtract from early lossback (admins)' },
+  { command: 'setearlylb', description: 'Set early lossback to an amount (admins)' },
+  { command: 'resetearlylb', description: 'Reset early lossback to 0 (admins)' },
   { command: 'setadmingroup', description: 'Make this the admin group (admins only)' },
   { command: 'paymentchannel', description: 'Make this the payments feed (admins only)' },
   { command: 'escalations', description: 'Make this the overdue/small/manual work feed (admins)' },
@@ -199,6 +210,13 @@ export function buildBot(token: string): Bot<Ctx> {
   // payment made. A photo-caption `/adjust -50` is handled in the photo handler.
   bot.command('adjust', (ctx) => adjustCommand(ctx, typeof ctx.match === 'string' ? ctx.match : ''));
   bot.command('reversepayment', reversePayment);
+  // Early rakeback (poker) / lossback (sports) log — staff, in the player's chat.
+  for (const [sfx, kind] of [['rb', 'rakeback'], ['lb', 'lossback']] as const) {
+    bot.command(`early${sfx}`, (ctx) => earlyCommand(ctx, kind, 'show'));
+    for (const act of ['add', 'subtract', 'set', 'reset'] as const) {
+      bot.command(`${act}early${sfx}`, (ctx) => earlyCommand(ctx, kind, act));
+    }
+  }
   bot.callbackQuery(/^rvp:(.+)$/, (ctx) => reversePaymentPick(ctx, ctx.match![1]!));
   bot.command('canceldeposit', dmOnly(cancelDeposit));
   bot.command(['withdraw', 'cashout'], dmOnly(cashoutStart));
