@@ -446,6 +446,9 @@ export function renderNotification(n: Notification): Rendered | null {
       return { text: `We couldn't add to your cash-out — there was nothing extra to take off your table right now. Nothing changed.` };
     case 'withdraw.cancelled':
       return { text: `Your cash-out was cancelled and everything's back where it was.` };
+    case 'withdraw.cancel_undone':
+      return { text: `↩️ *Your cash-out is back on.* ${m(p.amount, p.currency)} is back in the queue at its original place` +
+        (Number(p.total) !== Number(p.amount) ? ` — ${m(p.total, p.currency)} waiting in total` : '') + '. You\'ll be paid as normal.' };
     case 'withdraw.cancel_confirmed':
       return { text: `✅ *Cancellation confirmed.* ${m(p.amount, p.currency)} has been put back on your table.` };
     case 'withdraw.paid': {
@@ -487,7 +490,9 @@ export function renderNotification(n: Notification): Rendered | null {
             `Player: *${who}*\nID: \`${p.platform_uid}\`\n\nThey're adding to a cash-out already in the queue. Take it off, then mark done.`
           : `🎰 *${load ? 'ADD' : 'TAKE OFF'} ${m(Math.abs(Number(p.delta)), p.currency)}*\n` +
             `Player: *${who}*\nID: \`${p.platform_uid}\`\nReason: ${p.reason}`,
-        keyboard: new InlineKeyboard().text('✋ Claim', `lo:claim:${n.ref_id}`),
+        keyboard: reload
+          ? new InlineKeyboard().text('✋ Claim', `lo:claim:${n.ref_id}`).row().text('↩️ Back to queue (keep cash-out)', `lo:keep:${n.ref_id}`)
+          : new InlineKeyboard().text('✋ Claim', `lo:claim:${n.ref_id}`),
       };
     }
     case 'fill.confirm_request_expired':

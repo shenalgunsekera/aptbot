@@ -36,7 +36,7 @@ import { withdrawalHistory, depositHistory } from './commands/payments.js';
 import { supportStart, relayInquiryToAdmins, maybeRelayAdminReply } from './commands/support.js';
 import { setAdmin, approvePlayer } from './admin-mgmt.js';
 import {
-  loaderClaim, loaderDone, loaderShort, loaderFail, loaderFailConfirm, fillVerify, fillDiscard, withdrawPayPrompt, withdrawPayConfirm,
+  loaderClaim, loaderDone, loaderShort, loaderFail, loaderKeep, loaderFailConfirm, fillVerify, fillDiscard, withdrawPayPrompt, withdrawPayConfirm,
   stripeCreditPrompt, stripeCreditConfirm, stripeCreditOk, stripeDiscard,
   p2pStatus, p2pWait, p2pOn, p2pSetPrompt, p2pSetConfirm,
 } from './admin-actions.js';
@@ -450,6 +450,7 @@ export function buildBot(token: string): Bot<Ctx> {
   bot.callbackQuery(/^lo:done:([^:]+):(-?\d+)$/, (ctx) => loaderDone(ctx, ctx.match![1]!, Number(ctx.match![2])));
   bot.callbackQuery(/^lo:short:(.+)$/, (ctx) => loaderShort(ctx, ctx.match![1]!));
   bot.callbackQuery(/^lo:fail:(.+)$/, (ctx) => loaderFail(ctx, ctx.match![1]!));
+  bot.callbackQuery(/^lo:keep:(.+)$/, (ctx) => loaderKeep(ctx, ctx.match![1]!));
   bot.callbackQuery(/^fl:verify:(.+)$/, (ctx) => fillVerify(ctx, ctx.match![1]!));
   bot.callbackQuery(/^fv:verify:(.+)$/, (ctx) => fillVerify(ctx, ctx.match![1]!));
   bot.callbackQuery(/^fv:discard:(.+)$/, (ctx) => fillDiscard(ctx, ctx.match![1]!));

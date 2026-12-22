@@ -84,8 +84,8 @@ export async function loaderClaim(ctx: Ctx, orderId: string): Promise<void> {
  *  (with who claimed it) while pending/claimed, or a done/closed summary. */
 async function showLoaderStep(ctx: Ctx, orderId: string): Promise<void> {
   const sql = db();
-  const [o] = await sql<{ delta: number; currency: string; account: string; platform: string | null; platform_uid: string; club: string | null; status: string; claimer: string | null }[]>`
-    select o.delta, o.currency, o.status, a.display_name as claimer, ${loaderIdSelect()}
+  const [o] = await sql<{ delta: number; currency: string; reason: string; account: string; platform: string | null; platform_uid: string; club: string | null; status: string; claimer: string | null }[]>`
+    select o.delta, o.currency, o.reason, o.status, a.display_name as claimer, ${loaderIdSelect()}
       from loader_orders o
       left join admins a on a.id = o.claimed_by
       ${loaderIdJoins()}
@@ -100,8 +100,12 @@ async function showLoaderStep(ctx: Ctx, orderId: string): Promise<void> {
     `🎰 *${load ? 'ADD' : 'TAKE OFF'} ${money(Math.abs(o.delta), o.currency)}*\n` +
       `${loaderIdentity(o)}\n\n${by}When done, tap the amount you actually ${load ? 'added' : 'took off'}:`,
     load
-      ? new InlineKeyboard().text(`✅ Done — added ${money(o.delta, o.currency)}`, `lo:done:${orderId}:${o.delta}`)
-                            .text('❌ Failed', `lo:fail:${orderId}`)
+      ? (() => {
+          const kb = new InlineKeyboard().text(`✅ Done — added ${money(o.delta, o.currency)}`, `lo:done:${orderId}:${o.delta}`)
+                                         .text('❌ Failed', `lo:fail:${orderId}`);
+          // Player cancelled, then changed their mind → keep the cash-out instead.
+          return o.reason === 'withdraw.cancel_reload' ? kb.row().text('↩️ Back to queue (keep cash-out)', `lo:keep:${orderId}`) : kb;
+        })()
       : new InlineKeyboard()
           .text(`✅ All ${money(-o.delta, o.currency)}`, `lo:done:${orderId}:${o.delta}`).row()
           .text('✏️ Different amount', `lo:short:${orderId}`)
@@ -143,6 +147,29 @@ export async function loaderShort(ctx: Ctx, orderId: string): Promise<void> {
   );
   // The reply is caught in index.ts by matching the force_reply prompt text.
   (ctx.session as any)._loaderShortOrder = orderId;
+}
+
+/** ↩️ Back to queue — the player cancelled a cash-out, then said they want it after
+ *  all. Undo the cancel: the cash-out goes back to its old place in the queue with
+ *  its amount, the re-load job closes, and the player is told. */
+export async function loaderKeep(ctx: Ctx, orderId: string): Promise<void> {
+  const admin = await adminFor(ctx);
+  if (!admin) return void (await ctx.answerCallbackQuery({ text: 'Admins only.', show_alert: true }));
+  const sql = db();
+  let r: { amount: number; remaining: number };
+  try {
+    [{ r }] = await sql<{ r: { amount: number; remaining: number } }[]>`select withdraw_cancel_undo(${orderId}::uuid, ${admin.id}::uuid) as r`;
+  } catch (err) {
+    if (!isUserError(err)) throw err;
+    await ctx.answerCallbackQuery({ text: userMessage(err), show_alert: true });
+    return void (await showLoaderStep(ctx, orderId));
+  }
+  await ctx.answerCallbackQuery({ text: 'Back in the queue.' });
+  const text = `↩️ *Back in the queue* · by ${md(ctx.from?.first_name)} — the player kept their ${money(r.amount)} cash-out` +
+    (r.remaining !== r.amount ? ` (now ${money(r.remaining)} waiting)` : '') + '. Nothing to re-load.';
+  // Every copy of this job's card (other admins' chats too), then this one.
+  await editCardFor(ctx.api, 'loader_order', orderId, text).catch(() => {});
+  await editCard(ctx, text);
 }
 
 /** Loader taps "Failed" → ask WHY, so the player can be told the reason. */
