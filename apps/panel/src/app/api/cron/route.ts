@@ -32,9 +32,14 @@ export async function GET(req: Request): Promise<Response> {
     return new Response('unauthorized', { status: 401 });
   }
 
+  // Per-step timing (ms) in the response, so a slow step is easy to spot.
+  const t: Record<string, number> = {};
+  let mark = Date.now();
+  const lap = (k: string) => { const now = Date.now(); t[k] = now - mark; mark = now; };
   try {
     const [swept] = await db()<{ swept_locks: number; swept_holds: number; escalated: number }[]>`
       select * from sweep_all()`;
+    lap('sweep');
 
     // Poll stablecoin addresses for incoming payments (matched exactly by amount,
     // then queued as an admin heads-up). Best-effort — never break the cron.
@@ -49,6 +54,7 @@ export async function GET(req: Request): Promise<Response> {
       // Never let that stay silent — alert admins (at most once every 6h).
       if (cryptoDisabled.length) await alertCryptoDown(cryptoDisabled);
     } catch (err) { console.error('[cron] crypto poll failed:', err); }
+    lap('crypto');
 
     // NOTE: PayPal / Cash App email detection is handled by the INSTANT push
     // webhook (/api/webhooks/email) — the single source of truth. The old IMAP
@@ -68,7 +74,9 @@ export async function GET(req: Request): Promise<Response> {
       strandedReceipts = await flushStrandedReceipts();
     } catch (err) { console.error('[cron] stranded receipt flush failed:', err); }
 
+    lap('receipts');
     const delivered = await drainNotifications(bot, 40);
+    lap('drain');
 
     // Self-heal the webhook. Running the bot locally in polling mode (or any
     // stray deleteWebhook) silently kills production. Rather than let the bot
@@ -76,6 +84,7 @@ export async function GET(req: Request): Promise<Response> {
     // missing or pointing somewhere else — so an outage repairs itself within
     // one cron cycle.
     const webhookFixed = await ensureWebhook(bot, req);
+    lap('webhook');
 
     // Keep the free-tier Render Discord bot AWAKE. Render spins a free service down
     // after ~15 min without INBOUND HTTP, and a service pinging itself isn't reliably
@@ -91,8 +100,10 @@ export async function GET(req: Request): Promise<Response> {
     // (worse than not-ready: the process may be dead).
     let discordReady: boolean | null = null;
     try {
-      const durl = process.env.DISCORD_HEALTH_URL ?? 'https://aptbotdiscord.onrender.com/health';
-      await withTimeout(fetch(durl).then(async (r) => {
+      // The Discord bot now runs on an always-on VPS, so the old Render keep-alive
+      // is off unless DISCORD_HEALTH_URL is set (it cost ~1.5s every run).
+      const durl = process.env.DISCORD_HEALTH_URL;
+      if (durl) await withTimeout(fetch(durl).then(async (r) => {
         discordPinged = r.ok;
         try { const j = (await r.json()) as { ready?: unknown }; discordReady = j?.ready === true; }
         catch { discordReady = null; }
@@ -102,15 +113,17 @@ export async function GET(req: Request): Promise<Response> {
     // Announcements: spend whatever's left of this run pushing the broadcast queue
     // (paced, rate-limit aware). Runs LAST so it can never crowd out the sweeps,
     // detection, or the normal notification drain above.
+    lap('discord');
     let announced = 0;
     try {
       announced = await drainAnnouncements(bot, Math.max(0, 52_000 - (Date.now() - startedAt)));
     } catch (err) { console.error('[cron] announcement drain failed:', err); }
+    lap('announce');
 
     // (Discord down-alert removed — the owner found it too noisy. discordReady is
     // still surfaced in the response for manual checks, but nothing is messaged.)
 
-    return Response.json({ ok: true, ...swept, delivered, cryptoPolled, cryptoDisabled, paypalSeen, emailBreakdown, emailConfigured, emailError, webhookFixed, discordPinged, discordReady, announced, strandedReceipts });
+    return Response.json({ ok: true, ...swept, delivered, cryptoPolled, cryptoDisabled, paypalSeen, emailBreakdown, emailConfigured, emailError, webhookFixed, discordPinged, discordReady, announced, strandedReceipts, ms: { ...t, total: Date.now() - startedAt } });
   } catch (err) {
     console.error('[cron] failed:', err);
     return Response.json({ ok: false, error: String(err) }, { status: 500 });
