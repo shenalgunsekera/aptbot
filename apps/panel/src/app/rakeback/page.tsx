@@ -26,7 +26,15 @@ export default async function RakebackPage({
   const players = await sql<any[]>`
     select p.id, p.display_name, p.telegram_username, dp.discord_username,
            coalesce(rb.total, 0) as rb, coalesce(lb.total, 0) as lb,
-           greatest(rb.updated_at, lb.updated_at) as updated_at
+           greatest(rb.updated_at, lb.updated_at) as updated_at,
+           -- ClubGG: name (id); Sportsbook: the uid IS their username.
+           (select string_agg(coalesce(nullif(x.platform_username, ''), x.platform_uid)
+                              || case when x.platform_username is not null and x.platform_username <> x.platform_uid then ' (' || x.platform_uid || ')' else '' end, ', ')
+              from player_platforms x join platforms f on f.id = x.platform_id
+             where x.player_id = p.id and f.code = 'clubgg' and x.platform_uid is not null) as clubgg,
+           (select string_agg(x.platform_uid, ', ')
+              from player_platforms x join platforms f on f.id = x.platform_id
+             where x.player_id = p.id and f.code = 'sportsbook' and x.platform_uid is not null) as sports
       from players p
       left join discord_players dp on dp.player_id = p.id
       left join early_bonus_totals rb on rb.player_id = p.id and rb.kind = 'rakeback'
@@ -72,6 +80,8 @@ export default async function RakebackPage({
             <thead>
               <tr>
                 <th>Player</th>
+                <th>ClubGG</th>
+                <th>Sportsbook</th>
                 <th style={{ width: 170, textAlign: 'right' }}>Early rakeback (poker)</th>
                 <th style={{ width: 170, textAlign: 'right' }}>Early lossback (sports)</th>
                 <th style={{ width: 110 }}>Last change</th>
@@ -88,6 +98,8 @@ export default async function RakebackPage({
                       </div>
                     )}
                   </td>
+                  <td className="mono" style={{ fontSize: 12 }}>{p.clubgg ?? <span style={{ color: 'var(--text-faint)' }}>—</span>}</td>
+                  <td className="mono" style={{ fontSize: 12 }}>{p.sports ?? <span style={{ color: 'var(--text-faint)' }}>—</span>}</td>
                   <Amount v={p.rb} />
                   <Amount v={p.lb} />
                   <td>{p.updated_at ? <Ago at={p.updated_at} /> : '—'}</td>
