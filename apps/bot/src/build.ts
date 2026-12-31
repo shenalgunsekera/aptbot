@@ -19,7 +19,7 @@ import {
   addReceipt, addDone, stripeReceipt, cancelDeposit, peerpayBackup, depositSkip, handleStaffReply,
   staffProvided, staffWaitReceipt,
 } from './commands/add.js';
-import { earlyCommand } from './commands/early.js';
+import { earlyCommand, lockWithdrawCommand, withdrawLockGate } from './commands/early.js';
 import { pauseWithdraw, resumeWithdraw, adjustCommand, adjustPayReply, reversePayment, reversePaymentPick } from './commands/adjust.js';
 import {
   cashoutStart, cashoutPickPlatform, cashoutPickClub, cashoutAmount, cashoutPickMethod,
@@ -70,6 +70,8 @@ export const PLAYER_COMMANDS = [
 export const GROUP_COMMANDS = [
   ...PLAYER_COMMANDS,
   { command: 'pausewithdraw', description: 'Pause this player\'s cash-out (admins)' },
+  { command: 'lockwithdraw', description: 'Lock this player\'s cash-outs — e.g. owes early rb/lb (admins)' },
+  { command: 'unlockwithdraw', description: 'Unlock this player\'s cash-outs (admins)' },
   { command: 'resumewithdraw', description: 'Resume this player\'s cash-out (admins)' },
   { command: 'adjust', description: '+amount grows a cash-out; -amount records a payment (admins)' },
   { command: 'reversepayment', description: 'Undo a sent payment that turned out fake (admins)' },
@@ -204,6 +206,8 @@ export function buildBot(token: string): Bot<Ctx> {
   bot.command('deposit', dmOnly(addStart));
   // Admin cash-out controls, run in the chat the player talks to us in (the bot
   // finds the player by that chat). NOT dmOnly — admins act where the issue is.
+  bot.command('lockwithdraw', (ctx) => lockWithdrawCommand(ctx, true));
+  bot.command('unlockwithdraw', (ctx) => lockWithdrawCommand(ctx, false));
   bot.command('pausewithdraw', pauseWithdraw);
   bot.command('resumewithdraw', resumeWithdraw);
   // /adjust +50  → grow the cash-out;  /adjust -50 (with a screenshot) → record a
@@ -219,10 +223,10 @@ export function buildBot(token: string): Bot<Ctx> {
   }
   bot.callbackQuery(/^rvp:(.+)$/, (ctx) => reversePaymentPick(ctx, ctx.match![1]!));
   bot.command('canceldeposit', dmOnly(cancelDeposit));
-  bot.command(['withdraw', 'cashout'], dmOnly(cashoutStart));
+  bot.command(['withdraw', 'cashout'], dmOnly(withdrawLockGate(cashoutStart)));
   bot.command(['cancelwithdraw', 'cancelcashout'], dmOnly(cashoutCancel));
   bot.command(['addtowithdraw', 'addtocashout'], dmOnly(addToWithdrawStart));
-  bot.command(['withdraw2', 'cashout2'], dmOnly(withdraw2Start));
+  bot.command(['withdraw2', 'cashout2'], dmOnly(withdrawLockGate(withdraw2Start)));
   bot.command(['pending', 'me'], dmOnly(me));
   bot.command(['withdrawalhistory', 'payments', 'history', 'receipts'], dmOnly(withdrawalHistory));
   bot.command(['deposithistory', 'deposits'], dmOnly(depositHistory));

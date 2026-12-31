@@ -88,3 +88,46 @@ export async function earlyCommand(ctx: Ctx, kind: EarlyKind, action: EarlyActio
     : act === 'set' ? 'set' : 'reset';
   await ctx.reply(`✅ ${did[0]!.toUpperCase()}${did.slice(1)} ${name}'s early ${kind}. Total: ${money(Number(r.total_after))} (was ${money(Number(r.total_before))})`);
 }
+
+/**
+ * /lockwithdraw [reason] — staff stop this player cashing out (e.g. they owe early
+ * rakeback / lossback) so nobody lets one through by accident. Blocks new cash-outs
+ * AND adding to one already queued (0133, enforced in the DB). /unlockwithdraw lifts it.
+ */
+export async function lockWithdrawCommand(ctx: Ctx, lock: boolean): Promise<void> {
+  const admin = await adminFor(ctx);
+  if (!admin) return;
+  const who = await earlyTarget(ctx);
+  if ('error' in who) return void (await ctx.reply(who.error));
+  const reason = String(ctx.match ?? '').trim();
+  const sql = db();
+  try {
+    await sql`select player_withdraw_lock(${who.id}::uuid, ${admin.id}::uuid, ${lock}, ${reason || null})`;
+  } catch (err) {
+    if (isUserError(err)) return void (await ctx.reply(`❌ ${userMessage(err)}`));
+    throw err;
+  }
+  const name = who.display_name ?? 'this player';
+  if (!lock) return void (await ctx.reply(`🔓 Cash-outs unlocked for ${name} — they can /withdraw again.`));
+  const owed = await sql<{ kind: string; total: number }[]>`
+    select kind, total from early_bonus_totals where player_id = ${who.id} and total > 0`;
+  const owes = owed.map((o) => `early ${o.kind} ${money(Number(o.total))}`).join(', ');
+  await ctx.reply(
+    `🔒 Cash-outs locked for ${name}${reason ? ` (${reason})` : ''}. They can't start a cash-out or add to one until someone runs /unlockwithdraw.` +
+      (owes ? `\nOn file: ${owes}.` : ''),
+  );
+}
+
+/** Wrap a player's /withdraw entry: if staff locked their cash-outs, say so up front
+ *  instead of letting them pick a method and amount first. */
+export function withdrawLockGate(next: (ctx: Ctx) => Promise<void>): (ctx: Ctx) => Promise<void> {
+  return async (ctx) => {
+    const tgId = ctx.from?.id;
+    if (tgId) {
+      const [p] = await db()<{ locked: boolean }[]>`
+        select withdraw_locked_at is not null as locked from players where telegram_id = ${tgId}`;
+      if (p?.locked) return void (await ctx.reply('🔒 Cash-outs are locked on your account right now — message staff in your chat.'));
+    }
+    await next(ctx);
+  };
+}
